@@ -260,3 +260,50 @@ def upsert_images(cur, shop_id: int, images: list[dict]) -> None:
             """,
             {**img, "shop_id": shop_id},
         )
+
+def upsert_variants(cur, shop_id: int, variants: list[dict]) -> None:
+    for v in variants:
+        cur.execute(
+            """
+            INSERT INTO shop_product_variants
+                (id, shop_id, product_handle, title, sku, barcode, position,
+                 price, compare_at_price, option1, option2, option3,
+                 taxable, requires_shipping, fulfillment_service,
+                 inventory_management, inventory_policy, inventory_item_id,
+                 inventory_quantity, old_inventory_quantity,
+                 weight, weight_unit, grams, image_id,
+                 admin_graphql_api_id, created_at, updated_at)
+            VALUES
+                (%(id)s, %(shop_id)s, %(product_handle)s, %(title)s, %(sku)s,
+                 %(barcode)s, %(position)s, %(price)s, %(compare_at_price)s,
+                 %(option1)s, %(option2)s, %(option3)s, %(taxable)s,
+                 %(requires_shipping)s, %(fulfillment_service)s,
+                 %(inventory_management)s, %(inventory_policy)s, %(inventory_item_id)s,
+                 %(inventory_quantity)s, %(old_inventory_quantity)s,
+                 %(weight)s, %(weight_unit)s, %(grams)s, %(image_id)s,
+                 %(admin_graphql_api_id)s, %(created_at)s, %(updated_at)s)
+            ON CONFLICT (id) DO UPDATE
+                SET title                = EXCLUDED.title,
+                    sku                  = EXCLUDED.sku,
+                    barcode              = EXCLUDED.barcode,
+                    position             = EXCLUDED.position,
+                    price                = EXCLUDED.price,
+                    compare_at_price     = EXCLUDED.compare_at_price,
+                    option1              = EXCLUDED.option1,
+                    option2              = EXCLUDED.option2,
+                    option3              = EXCLUDED.option3,
+                    taxable              = EXCLUDED.taxable,
+                    requires_shipping    = EXCLUDED.requires_shipping,
+                    inventory_management = EXCLUDED.inventory_management,
+                    inventory_policy     = EXCLUDED.inventory_policy,
+                    inventory_item_id    = EXCLUDED.inventory_item_id,
+                    inventory_quantity   = EXCLUDED.inventory_quantity,
+                    old_inventory_quantity = EXCLUDED.old_inventory_quantity,
+                    weight               = EXCLUDED.weight,
+                    weight_unit          = EXCLUDED.weight_unit,
+                    grams                = EXCLUDED.grams,
+                    image_id             = EXCLUDED.image_id,
+                    updated_at           = EXCLUDED.updated_at
+            """,
+            {**v, "shop_id": shop_id},
+        )
