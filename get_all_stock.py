@@ -183,3 +183,18 @@ def upsert_shop(cur, shop_cfg: dict) -> int:
         shop_cfg,
     )
     return cur.fetchone()[0]
+
+def upsert_catalogue(cur, catalogue: dict) -> None:
+    cur.execute(
+        """
+        INSERT INTO products (handle, title, body_html, vendor, product_type, template_suffix)
+        VALUES (%(handle)s, %(title)s, %(body_html)s, %(vendor)s, %(product_type)s, %(template_suffix)s)
+        ON CONFLICT (handle) DO UPDATE
+            SET title           = EXCLUDED.title,
+                body_html       = EXCLUDED.body_html,
+                vendor          = EXCLUDED.vendor,
+                product_type    = EXCLUDED.product_type,
+                template_suffix = EXCLUDED.template_suffix
+        """,
+        catalogue,
+    )
