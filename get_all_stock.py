@@ -1,3 +1,40 @@
+"""
+Shopify → PostgreSQL ETL
+========================
+Fetches all products from one or more Shopify stores and upserts them
+into the multi-shop schema.
+
+Dependencies:
+    pip3 install psycopg2-binary requests python-dotenv
+
+Environment variables (set in .env or shell):
+    DB_URL          PostgreSQL connection string
+                    e.g. postgresql://user:pass@localhost:5432/mydb
+
+    SHOPIFY_SHOPS   JSON array of shop configs, e.g.:
+                    [
+                      {
+                        "name": "Shop Name",
+                        "domain": "shop-name.myshopify.com",
+                        "currency": "GBP",
+                        "access_token": "shpat_xxxx"
+                      }
+                    ]
+
+Usage:
+    python get_all_stock.py                 # sync all shops
+    python get_all_stock.py --shop shop-name.myshopify.com  # one shop only
+"""
+
+import argparse
+import json
+import logging
+import os
+import time
+from typing import Any
+
+import psycopg2
+import psycopg2.extras
 import requests
 from dotenv import load_dotenv
 
@@ -13,6 +50,8 @@ log = logging.getLogger(__name__)
 SHOPIFY_API_VERSION = "2026-04"
 PAGE_SIZE = 250  # max allowed by Shopify
 
+# ----
+# Shopify client
 # ----
 
 class ShopifyClient:
@@ -70,6 +109,8 @@ def _extract_page_info(url: str) -> str:
     from urllib.parse import urlparse, parse_qs
     return parse_qs(urlparse(url).query).get("page_info", [""])[0]
 
+# ----
+# transform
 # ----
 
 def transform_product(raw: dict) -> dict:
@@ -167,6 +208,8 @@ def transform_product(raw: dict) -> dict:
 
 
 
+# ----
+# load
 # ----
 
 def upsert_shop(cur, shop_cfg: dict) -> int:
@@ -309,6 +352,8 @@ def upsert_variants(cur, shop_id: int, variants: list[dict]) -> None:
         )
 
 # ----
+# orchestration
+# ----
 
 def sync_shop(conn, shop_cfg: dict) -> None:
     domain = shop_cfg["domain"]
@@ -337,6 +382,8 @@ def sync_shop(conn, shop_cfg: dict) -> None:
 
     log.info("  ✓ committed %d products for %s", len(raw_products), domain)
 
+# ----
+# clear
 # ----
 
 _TABLES_ORDERED = [
