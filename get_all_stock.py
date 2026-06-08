@@ -57,3 +57,11 @@ class ShopifyClient:
             params = {"limit": PAGE_SIZE, "page_info": _extract_page_info(next_url)}
 
         return products
+
+def _parse_next_link(link_header: str) -> str | None:
+    """Extract the 'next' URL from a Shopify Link header."""
+    for part in link_header.split(","):
+        part = part.strip()
+        if 'rel="next"' in part:
+            return part.split(";")[0].strip().lstrip("<").rstrip(">")
+    return None
