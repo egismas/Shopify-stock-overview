@@ -198,3 +198,26 @@ def upsert_catalogue(cur, catalogue: dict) -> None:
         """,
         catalogue,
     )
+
+def upsert_shop_product(cur, shop_id: int, sp: dict) -> None:
+    sp = {**sp, "shop_id": shop_id}
+    cur.execute(
+        """
+        INSERT INTO shop_products
+            (shop_id, product_handle, shopify_product_id, tags, published_scope,
+             status, admin_graphql_api_id, created_at, updated_at, published_at)
+        VALUES
+            (%(shop_id)s, %(product_handle)s, %(shopify_product_id)s, %(tags)s,
+             %(published_scope)s, %(status)s, %(admin_graphql_api_id)s,
+             %(created_at)s, %(updated_at)s, %(published_at)s)
+        ON CONFLICT (shop_id, product_handle) DO UPDATE
+            SET shopify_product_id  = EXCLUDED.shopify_product_id,
+                tags                = EXCLUDED.tags,
+                published_scope     = EXCLUDED.published_scope,
+                status              = EXCLUDED.status,
+                admin_graphql_api_id= EXCLUDED.admin_graphql_api_id,
+                updated_at          = EXCLUDED.updated_at,
+                published_at        = EXCLUDED.published_at
+        """,
+        sp,
+    )
