@@ -235,4 +235,28 @@ def upsert_options(cur, shop_id: int, options: list[dict]) -> None:
                     position       = EXCLUDED.position,
                     values         = EXCLUDED.values
             """,
-            {
+            {**opt, "shop_id": shop_id},
+        )
+
+def upsert_images(cur, shop_id: int, images: list[dict]) -> None:
+    for img in images:
+        cur.execute(
+            """
+            INSERT INTO shop_product_images
+                (id, shop_id, product_handle, position, alt, src,
+                 width, height, variant_ids, admin_graphql_api_id, created_at, updated_at)
+            VALUES
+                (%(id)s, %(shop_id)s, %(product_handle)s, %(position)s, %(alt)s, %(src)s,
+                 %(width)s, %(height)s, %(variant_ids)s, %(admin_graphql_api_id)s,
+                 %(created_at)s, %(updated_at)s)
+            ON CONFLICT (id) DO UPDATE
+                SET position            = EXCLUDED.position,
+                    alt                 = EXCLUDED.alt,
+                    src                 = EXCLUDED.src,
+                    width               = EXCLUDED.width,
+                    height              = EXCLUDED.height,
+                    variant_ids         = EXCLUDED.variant_ids,
+                    updated_at          = EXCLUDED.updated_at
+            """,
+            {**img, "shop_id": shop_id},
+        )
