@@ -221,3 +221,18 @@ def upsert_shop_product(cur, shop_id: int, sp: dict) -> None:
         """,
         sp,
     )
+
+def upsert_options(cur, shop_id: int, options: list[dict]) -> None:
+    for opt in options:
+        cur.execute(
+            """
+            INSERT INTO shop_product_options
+                (id, shop_id, product_handle, name, position, values)
+            VALUES
+                (%(id)s, %(shop_id)s, %(product_handle)s, %(name)s, %(position)s, %(values)s)
+            ON CONFLICT (id) DO UPDATE
+                SET name           = EXCLUDED.name,
+                    position       = EXCLUDED.position,
+                    values         = EXCLUDED.values
+            """,
+            {
