@@ -69,3 +69,98 @@ def _parse_next_link(link_header: str) -> str | None:
 def _extract_page_info(url: str) -> str:
     from urllib.parse import urlparse, parse_qs
     return parse_qs(urlparse(url).query).get("page_info", [""])[0]
+
+# ----
+
+def transform_product(raw: dict) -> dict:
+    """Split a raw Shopify product dict into catalogue + shop-level records."""
+    handle = raw["handle"]
+
+    catalogue = {
+        "handle": handle,
+        "title": raw.get("title", ""),
+        "body_html": raw.get("body_html"),
+        "vendor": raw.get("vendor"),
+        "product_type": raw.get("product_type"),
+        "template_suffix": raw.get("template_suffix"),
+    }
+
+    shop_product = {
+        "product_handle": handle,
+        "shopify_product_id": raw.get("id"),
+        "tags": raw.get("tags"),
+        "published_scope": raw.get("published_scope"),
+        "status": raw.get("status"),
+        "admin_graphql_api_id": raw.get("admin_graphql_api_id"),
+        "created_at": raw.get("created_at"),
+        "updated_at": raw.get("updated_at"),
+        "published_at": raw.get("published_at"),
+    }
+
+    options = [
+        {
+            "id": opt["id"],
+            "product_handle": handle,
+            "name": opt["name"],
+            "position": opt["position"],
+            "values": opt["values"],
+        }
+        for opt in raw.get("options", [])
+    ]
+
+    images = [
+        {
+            "id": img["id"],
+            "product_handle": handle,
+            "position": img.get("position"),
+            "alt": img.get("alt"),
+            "src": img["src"],
+            "width": img.get("width"),
+            "height": img.get("height"),
+            "variant_ids": img.get("variant_ids", []),
+            "admin_graphql_api_id": img.get("admin_graphql_api_id"),
+            "created_at": img.get("created_at"),
+            "updated_at": img.get("updated_at"),
+        }
+        for img in raw.get("images", [])
+    ]
+
+    variants = [
+        {
+            "id": v["id"],
+            "product_handle": handle,
+            "title": v.get("title"),
+            "sku": v.get("sku"),
+            "barcode": v.get("barcode"),
+            "position": v.get("position"),
+            "price": v.get("price"),
+            "compare_at_price": v.get("compare_at_price"),
+            "option1": v.get("option1"),
+            "option2": v.get("option2"),
+            "option3": v.get("option3"),
+            "taxable": v.get("taxable", True),
+            "requires_shipping": v.get("requires_shipping", True),
+            "fulfillment_service": v.get("fulfillment_service"),
+            "inventory_management": v.get("inventory_management"),
+            "inventory_policy": v.get("inventory_policy"),
+            "inventory_item_id": v.get("inventory_item_id"),
+            "inventory_quantity": v.get("inventory_quantity", 0),
+            "old_inventory_quantity": v.get("old_inventory_quantity"),
+            "weight": v.get("weight"),
+            "weight_unit": v.get("weight_unit"),
+            "grams": v.get("grams"),
+            "image_id": v.get("image_id"),
+            "admin_graphql_api_id": v.get("admin_graphql_api_id"),
+            "created_at": v.get("created_at"),
+            "updated_at": v.get("updated_at"),
+        }
+        for v in raw.get("variants", [])
+    ]
+
+    return {
+        "catalogue": catalogue,
+        "shop_product": shop_product,
+        "options": options,
+        "images": images,
+        "variants": variants,
+    }
