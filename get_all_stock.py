@@ -65,3 +65,7 @@ def _parse_next_link(link_header: str) -> str | None:
         if 'rel="next"' in part:
             return part.split(";")[0].strip().lstrip("<").rstrip(">")
     return None
+
+def _extract_page_info(url: str) -> str:
+    from urllib.parse import urlparse, parse_qs
+    return parse_qs(urlparse(url).query).get("page_info", [""])[0]
