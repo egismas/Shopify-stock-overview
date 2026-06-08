@@ -164,3 +164,22 @@ def transform_product(raw: dict) -> dict:
         "images": images,
         "variants": variants,
     }
+
+
+
+# ----
+
+def upsert_shop(cur, shop_cfg: dict) -> int:
+    """Insert or update a shop row and return its id."""
+    cur.execute(
+        """
+        INSERT INTO shops (name, domain, currency)
+        VALUES (%(name)s, %(domain)s, %(currency)s)
+        ON CONFLICT (domain) DO UPDATE
+            SET name     = EXCLUDED.name,
+                currency = EXCLUDED.currency
+        RETURNING id
+        """,
+        shop_cfg,
+    )
+    return cur.fetchone()[0]
