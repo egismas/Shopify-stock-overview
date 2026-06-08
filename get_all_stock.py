@@ -336,3 +336,37 @@ def sync_shop(conn, shop_cfg: dict) -> None:
         conn.commit()
 
     log.info("  ✓ committed %d products for %s", len(raw_products), domain)
+
+# ----
+
+_TABLES_ORDERED = [
+    "shop_product_variants",   # FK → shop_product_images (deferred), shop_products
+    "shop_product_images",     # FK → shop_products
+    "shop_product_options",    # FK → shop_products
+    "shop_products",           # FK → shops, products
+    "products",
+    "shops",
+]
+
+
+def clear_tables(conn) -> None:
+    """Truncate all tables if any of them contain data."""
+    with conn.cursor() as cur:
+        # Check whether there is any data at all
+        cur.execute(
+            "SELECT EXISTS (SELECT 1 FROM shops LIMIT 1)"
+            " OR EXISTS (SELECT 1 FROM products LIMIT 1)"
+        )
+        has_data = cur.fetchone()[0]
+
+        if not has_data:
+            log.info("Tables are empty — skipping clear")
+            return
+
+        log.info("Existing data detected — clearing all tables before reload")
+        # Single TRUNCATE statement; CASCADE handles the deferred FK from
+        # shop_product_variants → shop_product_images automatically.
+        tables_sql = ", ".join(_TABLES_ORDERED)
+        cur.execute(f"TRUNCATE {tables_sql} RESTART IDENTITY CASCADE")
+        conn.commit()
+        log.info("All tables cleared")
