@@ -307,3 +307,32 @@ def upsert_variants(cur, shop_id: int, variants: list[dict]) -> None:
             """,
             {**v, "shop_id": shop_id},
         )
+
+# ----
+
+def sync_shop(conn, shop_cfg: dict) -> None:
+    domain = shop_cfg["domain"]
+    log.info("─── Syncing shop: %s", domain)
+
+    client = ShopifyClient(domain, shop_cfg["access_token"])
+    raw_products = client.fetch_products()
+    log.info("  total products fetched: %d", len(raw_products))
+
+    with conn.cursor() as cur:
+        shop_id = upsert_shop(cur, shop_cfg)
+        log.info("  shop_id = %d", shop_id)
+
+        for raw in raw_products:
+            data = transform_product(raw)
+
+            # Order matters: catalogue → shop_product → images → variants
+            # (variants have a deferred FK to images)
+            upsert_catalogue(cur, data["catalogue"])
+            upsert_shop_product(cur, shop_id, data["shop_product"])
+            upsert_options(cur, shop_id, data["options"])
+            upsert_images(cur, shop_id, data["images"])
+            upsert_variants(cur, shop_id, data["variants"])
+
+        conn.commit()
+
+    log.info("  ✓ committed %d products for %s", len(raw_products), domain)
