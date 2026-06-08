@@ -370,3 +370,37 @@ def clear_tables(conn) -> None:
         cur.execute(f"TRUNCATE {tables_sql} RESTART IDENTITY CASCADE")
         conn.commit()
         log.info("All tables cleared")
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Shopify → PostgreSQL ETL")
+    parser.add_argument("--shop", help="Sync only this domain (all shops if omitted)")
+    args = parser.parse_args()
+
+    db_url = os.environ["DB_URL"]
+    shops: list[dict] = json.loads(os.environ["SHOPIFY_SHOPS"])
+
+    if args.shop:
+        shops = [s for s in shops if s["domain"] == args.shop]
+        if not shops:
+            raise SystemExit(f"No shop config found for domain: {args.shop}")
+
+    conn = psycopg2.connect(db_url)
+    # Use RealDictCursor so psycopg2 handles Python lists → Postgres arrays
+    psycopg2.extras.register_default_jsonb(conn)
+
+    try:
+        clear_tables(conn)
+        for shop_cfg in shops:
+            sync_shop(conn, shop_cfg)
+    except Exception:
+        conn.rollback()
+        log.exception("ETL failed — rolled back")
+        raise
+    finally:
+        conn.close()
+
+    log.info("═══ All shops synced successfully")
+
+
+if __name__ == "__main__":
+    main()
