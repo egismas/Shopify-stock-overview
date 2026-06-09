@@ -2,8 +2,6 @@
 
 A local web app for monitoring product stock levels and prices across multiple Shopify stores in one pivot table.
 
-![Stock table showing products × shops with qty and price per shop]()
-
 ---
 
 ## Features
@@ -97,7 +95,7 @@ SHOPIFY_SHOPS='[
 ```
 
 To get a Shopify access token:
-1. Go to your Shopify Admin → **Settings → Apps → Develop apps**
+1. Go to your Shopify Admin → Settings → Apps → Develop apps
 2. Create an app, grant `read_products` scope under Admin API
 3. Install the app and copy the token
 
@@ -127,7 +125,7 @@ python3 get_all_stock.py --shop your-shop.myshopify.com
 node server.js
 ```
 
-Then open [http://localhost:3000/stock.html](http://localhost:3000/stock.html) in your browser.
+Then open http://localhost:3000/stock.html in your browser.
 
 ---
 
