@@ -49,3 +49,183 @@
     <button id="nextBtn" disabled>Next ›</button>
   </div>
 </main>
+
+<script>
+  const PAGE = 100;
+  let shops = [], allRows = [], filtered = [], page = 1;
+  let sortShopId = null, sortField = null, sortDir = 'asc';
+  let sortColumn = null;   // 'product_title' | 'product_type' | 'vendor' — text sort
+  const priceFilters = {};
+  const qtyFilters   = {};
+
+  // ── Shared filter state ────────────────────────────────────────────────────
+  let allTypes    = [];
+  let typeWidgets = [];          // synced across column header + toolbar
+  let vendorWidget = null;       // single instance
+  let shopWidget   = null;       // single instance
+
+  const $ = id => document.getElementById(id);
+
+  // ── Data load ──────────────────────────────────────────────────────────────
+  async function load() {
+    try {
+      const res = await fetch('/api/stock');
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error);
+      shops = data.shops;
+      allRows = data.rows;
+      // Build allTypes before any widget is created (both buildHeaders + populateFilters use it)
+      const hasBlank = allRows.some(r => !r.product_type);
+      allTypes = [...new Set(allRows.map(r => r.product_type).filter(Boolean))].sort();
+      if (hasBlank) allTypes.push('(No type)');
+      buildHeaders();
+      populateFilters();
+      applyFilters();
+      $('loading').style.display = 'none';
+      $('tableWrap').style.display = 'block';
+    } catch (e) {
+      $('loading').style.display = 'none';
+      $('error').textContent = 'Error: ' + e.message;
+      $('error').style.display = 'block';
+    }
+  }
+
+  // ── Table headers ──────────────────────────────────────────────────────────
+  function buildHeaders() {
+    const r1 = $('headerRow1'), r2 = $('headerRow2');
+    [
+      { label: 'Product', cls: 'col-title sticky s0',   col: 'product_title' },
+      { label: 'Variant', cls: 'col-variant sticky s1', col: null },
+      { label: 'Vendor',  cls: 'col-vendor sticky s3',  col: 'vendor' },
+    ].forEach(f => {
+      const th = document.createElement('th');
+      th.className = f.cls; th.rowSpan = 2;
+      if (f.col) {
+        th.classList.add('col-sortable');
+        th.innerHTML = `${f.label}<span class="sort-arrow"></span>`;
+        th.addEventListener('click', () => handleTextSortClick(f.col, th));
+      } else {
+        th.textContent = f.label;
+      }
+      r1.appendChild(th);
+    });
+
+    // Type header — sortable, filter lives in the toolbar
+    const thType = document.createElement('th');
+    thType.className = 'col-type sticky s2 col-sortable';
+    thType.rowSpan = 2;
+    thType.innerHTML = 'Type<span class="sort-arrow"></span>';
+    thType.addEventListener('click', () => handleTextSortClick('product_type', thType));
+    r1.insertBefore(thType, r1.children[2]);
+    shops.forEach(s => {
+      const th = document.createElement('th');
+      th.textContent = `${s.name} (${s.currency})`;
+      th.colSpan = 2; th.style.textAlign = 'center';
+      th.dataset.shopId = s.id;
+      r1.appendChild(th);
+    });
+    shops.forEach(s => {
+      ['qty', 'price'].forEach(field => {
+        const th = document.createElement('th');
+        th.className = 'col-shop sortable price-th';
+        th.dataset.shopId = s.id;
+        th.dataset.field  = field;
+        th.innerHTML = `${field === 'qty' ? 'Qty' : 'Price'}<span class="sort-arrow"></span>`;
+        th.addEventListener('click', () => handleSortClick(s.id, field, th));
+
+        attachRangeHover(th, s, field);
+
+        r2.appendChild(th);
+      });
+    });
+  }
+
+  // ── Render table ───────────────────────────────────────────────────────────
+  function render() {
+    const tbody = $('tbody');
+    tbody.innerHTML = '';
+    const total      = filtered.length;
+    const totalPages = Math.max(1, Math.ceil(total / PAGE));
+    page = Math.min(page, totalPages);
+    const slice = filtered.slice((page - 1) * PAGE, page * PAGE);
+
+    let lastTitle  = null;
+    let lastHandle = null;
+
+    slice.forEach(row => {
+      const tr = document.createElement('tr');
+      if (row.product_title !== lastTitle) tr.classList.add('group-border');
+
+      // Product title — clickable on first variant row only
+      const tdTitle = document.createElement('td');
+      const isFirst = row.product_title !== lastTitle;
+      tdTitle.className = 'col-title sticky s0 product-cell' + (isFirst ? '' : ' repeat');
+      tdTitle.textContent = row.product_title;
+      tdTitle.title = row.product_title;
+      if (isFirst) {
+        tdTitle.dataset.handle = row.product_handle;
+        tdTitle.addEventListener('click', () => openProduct(row.product_handle, row.product_title));
+      }
+      tr.appendChild(tdTitle);
+
+      lastTitle  = row.product_title;
+      lastHandle = row.product_handle;
+
+      // Variant
+      const tdVar = document.createElement('td');
+      tdVar.className = 'col-variant sticky s1';
+      tdVar.textContent = row.variant_title; tdVar.title = row.variant_title;
+      tr.appendChild(tdVar);
+
+      // Type
+      const tdType = document.createElement('td');
+      tdType.className = 'col-type sticky s2';
+      tdType.textContent = row.product_type || '—';
+      tr.appendChild(tdType);
+
+      // Vendor
+      const tdVend = document.createElement('td');
+      tdVend.className = 'col-vendor sticky s3';
+      tdVend.textContent = row.vendor || '—';
+      tr.appendChild(tdVend);
+
+      // Shop columns
+      const visibleShops = getVisibleShopIds();
+      shops.forEach(s => {
+        const tdQty = document.createElement('td');
+        const tdPrice = document.createElement('td');
+        tdQty.className = 'col-shop'; tdPrice.className = 'col-shop';
+        tdQty.dataset.shopId = s.id; tdPrice.dataset.shopId = s.id;
+        if (!visibleShops.has(s.id)) {
+          tdQty.style.display = 'none'; tdPrice.style.display = 'none';
+        } else {
+          const info = row.stock[s.id];
+          if (!info) {
+            tdQty.innerHTML   = '<span class="na">N/A</span>';
+            tdPrice.innerHTML = '<span class="na">N/A</span>';
+          } else {
+            const qty = info.qty;
+            tdQty.textContent = qty;
+            tdQty.classList.add(qty === 0 ? 'qty-zero' : qty < 0 ? 'qty-negative' : 'qty-positive');
+            tdPrice.textContent = typeof info.price === 'number'
+              ? info.price.toFixed(2) : info.price;
+          }
+        }
+        tr.appendChild(tdQty);
+        tr.appendChild(tdPrice);
+      });
+
+      tbody.appendChild(tr);
+    });
+
+    $('statusBar').textContent = `${total} variant${total !== 1 ? 's' : ''}`;
+    $('pageInfo').textContent  = `Page ${page} / ${totalPages}`;
+    $('prevBtn').disabled = page <= 1;
+    $('nextBtn').disabled = page >= totalPages;
+  }
+
+  $('search').addEventListener('input', applyFilters);
+  $('prevBtn').addEventListener('click', () => { page--; render(); });
+  $('nextBtn').addEventListener('click', () => { page++; render(); });
+
+  load();
