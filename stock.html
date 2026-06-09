@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Stock Overview</title>
+  <link rel="stylesheet" href="stock.css" />
+</head>
+<body>
+
+<header onclick="resetAllFilters()" style="cursor:pointer" title="Reset all filters">
+  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <!-- clipboard body -->
+    <rect x="5" y="4" width="14" height="17" rx="2"/>
+    <!-- clip bar -->
+    <path d="M9 4V2.5a.5.5 0 0 1 .5-.5h5a.5.5 0 0 1 .5.5V4"/>
+    <rect x="8" y="2" width="8" height="3" rx="1"/>
+    <!-- ruled lines -->
+    <line x1="9" y1="12" x2="15" y2="12"/>
+    <line x1="9" y1="16" x2="13" y2="16"/>
+  </svg>
+  <h1>Stock Overview</h1>
+</header>
+
+<div class="toolbar">
+  <input type="search" id="search" placeholder="Search product / variant / vendor…" />
+  <div class="toolbar-type-wrap" id="vendorFilterWrap" style="position:relative"></div>
+  <div class="toolbar-type-wrap" id="shopFilterWrap"   style="position:relative"></div>
+  <div class="toolbar-type-wrap" id="toolbarTypeWrap"  style="position:relative"></div>
+  <button id="exportBtn">Export CSV</button>
+  <span class="status" id="statusBar">Loading…</span>
+</div>
+
+<main>
+  <div id="error" class="error" style="display:none"></div>
+  <div id="loading">Fetching stock data…</div>
+  <div class="table-wrap" style="display:none" id="tableWrap">
+    <table id="stockTable">
+      <thead>
+        <tr id="headerRow1"></tr>
+        <tr id="headerRow2"></tr>
+      </thead>
+      <tbody id="tbody"></tbody>
+    </table>
+  </div>
+  <div class="pagination">
+    <button id="prevBtn" disabled>‹ Prev</button>
+    <span id="pageInfo"></span>
+    <button id="nextBtn" disabled>Next ›</button>
+  </div>
+</main>
