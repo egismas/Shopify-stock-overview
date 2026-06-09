@@ -165,3 +165,90 @@ td.product-cell.repeat { color: transparent; user-select: none; cursor: default;
 .qty-negative { color: #ea8e0c; font-weight: 600; }
 
 .group-border td { border-top: 2px solid #e2e8f0; }
+
+* ── Type multi-select (toolbar) ── */
+.toolbar-type-wrap .type-trigger {
+  background: white;
+  color: #1e293b;
+  border: 1px solid #cbd5e1;
+  font-size: 0.875rem;
+  padding: 0.45rem 0.75rem;
+  border-radius: 6px;
+  min-width: 130px;
+}
+.toolbar-type-wrap .type-trigger:hover { background: #f8fafc; }
+.toolbar-type-wrap .type-trigger.active {
+  border-color: #f59e0b;
+  background: #fffbeb;
+  color: #92400e;
+}
+.toolbar-type-wrap .type-panel { top: calc(100% + 4px); left: 0; }
+
+/* ── Type trigger (generic — dark style used if ever rendered inside a dark header) ── */
+.type-trigger {
+  font-size: 0.72rem;
+  padding: 0.2rem 0.5rem 0.2rem 0.35rem;
+  border: 1px solid rgba(255,255,255,.35);
+  border-radius: 4px;
+  background: rgba(255,255,255,.15);
+  color: white;
+  width: 100%;
+  outline: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.3rem;
+  white-space: nowrap;
+  user-select: none;
+}
+.type-trigger:hover { background: rgba(255,255,255,.25); }
+.type-trigger.active { background: rgba(250,204,21,.25); border-color: #fbbf24; }
+.type-trigger-arrow { font-size: 0.6rem; opacity: .7; }
+
+/* ── Type dropdown panel ── */
+.type-panel {
+  display: none;
+  position: absolute;
+  top: calc(100% + 2px);
+  left: 0;
+  min-width: 180px;
+  background: white;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  box-shadow: 0 8px 24px rgba(0,0,0,.15);
+  z-index: 50;
+  padding: 0.4rem 0;
+  color: #1e293b;
+}
+.type-panel.open { display: block; }
+
+.type-panel-actions {
+  display: flex;
+  gap: 0.4rem;
+  padding: 0.35rem 0.6rem 0.4rem;
+  border-bottom: 1px solid #f1f5f9;
+}
+.type-panel-actions button {
+  font-size: 0.7rem;
+  padding: 0.15rem 0.5rem;
+  background: #f1f5f9;
+  color: #475569;
+  border: 1px solid #e2e8f0;
+  border-radius: 4px;
+  cursor: pointer;
+  font-weight: 500;
+}
+.type-panel-actions button:hover { background: #e2e8f0; }
+
+.type-option {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.3rem 0.75rem;
+  font-size: 0.8rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.type-option:hover { background: #f4fae8; }
+.type-option input[type="checkbox"] { cursor: pointer; accent-color: #94BF48; }

@@ -66,6 +66,62 @@
 
   const $ = id => document.getElementById(id);
 
+  // ── Generic multi-select checkbox widget ──────────────────────────────────
+  // items: [{ value, label }]   placeholder: label shown when all selected
+  // Returns { getSelected() → Set<string>, panel, trigger }
+  function buildMultiSelect(containerEl, items, placeholder) {
+    const trigger = document.createElement('div');
+    trigger.className = 'type-trigger';
+    const triggerLabel = document.createElement('span');
+    triggerLabel.textContent = placeholder;
+    trigger.append(triggerLabel, Object.assign(document.createElement('span'), { className: 'type-trigger-arrow', textContent: '▼' }));
+
+    const panel = document.createElement('div');
+    panel.className = 'type-panel';
+
+    const actions = document.createElement('div');
+    actions.className = 'type-panel-actions';
+    const btnAll  = document.createElement('button'); btnAll.textContent  = 'All';
+    const btnNone = document.createElement('button'); btnNone.textContent = 'None';
+    actions.append(btnAll, btnNone);
+    panel.appendChild(actions);
+
+    items.forEach(({ value, label }) => {
+      const lbl = document.createElement('label');
+      lbl.className = 'type-option';
+      const cb = document.createElement('input');
+      cb.type = 'checkbox'; cb.value = value; cb.checked = true;
+      cb.addEventListener('change', sync);
+      lbl.append(cb, document.createTextNode(label));
+      panel.appendChild(lbl);
+    });
+
+    btnAll.addEventListener('click',  () => { panel.querySelectorAll('input').forEach(c => c.checked = true);  sync(); });
+    btnNone.addEventListener('click', () => { panel.querySelectorAll('input').forEach(c => c.checked = false); sync(); });
+
+    trigger.addEventListener('click', e => { e.stopPropagation(); panel.classList.toggle('open'); });
+    document.addEventListener('click', e => { if (!containerEl.contains(e.target)) panel.classList.remove('open'); });
+
+    function sync() {
+      const checked = [...panel.querySelectorAll('input:checked')];
+      const allChecked = checked.length === items.length;
+      trigger.classList.toggle('active', !allChecked);
+      triggerLabel.textContent = allChecked ? placeholder
+        : checked.length === 0   ? 'None'
+        : checked.length === 1   ? checked[0].parentElement.textContent.trim()
+        : `${checked.length} selected`;
+      applyFilters();
+    }
+
+    function getSelected() {
+      return new Set([...panel.querySelectorAll('input:checked')].map(c => c.value));
+    }
+
+    containerEl.appendChild(trigger);
+    containerEl.appendChild(panel);
+    return { getSelected, panel, trigger };
+  }
+
   // ── Data load ──────────────────────────────────────────────────────────────
   async function load() {
     try {
@@ -138,6 +194,73 @@
         r2.appendChild(th);
       });
     });
+  }
+
+  // ── Filters ────────────────────────────────────────────────────────────────
+  function populateFilters() {
+    const vendors = [...new Set(allRows.map(r => r.vendor).filter(Boolean))].sort();
+    vendorWidget = buildMultiSelect(
+      $('vendorFilterWrap'),
+      vendors.map(v => ({ value: v, label: v })),
+      'All vendors'
+    );
+
+    shopWidget = buildMultiSelect(
+      $('shopFilterWrap'),
+      shops.map(s => ({ value: String(s.id), label: s.name })),
+      'All shops'
+    );
+
+    // Build the toolbar type widget (allTypes already set in load())
+    buildTypeWidget($('toolbarTypeWrap'));
+  }
+
+  unction applyFilters() {
+    const q = $('search').value.trim().toLowerCase();
+
+    const selectedVendors = vendorWidget?.getSelected();
+    const allVendorsCount = vendorWidget
+      ? [...vendorWidget.panel.querySelectorAll('input')].length : 0;
+    const vendorFiltered  = selectedVendors && selectedVendors.size < allVendorsCount;
+
+    const masterPanel  = typeWidgets[0]?.panel;
+    const checkedTypes = masterPanel
+      ? new Set([...masterPanel.querySelectorAll('input:checked')].map(c => c.value))
+      : null;
+
+    filtered = allRows.filter(r => {
+      if (vendorFiltered && !selectedVendors.has(r.vendor || '')) return false;
+      if (checkedTypes) {
+        if (checkedTypes.size === 0) return false;
+        const key = r.product_type || '(No type)';
+        if (!checkedTypes.has(key)) return false;
+      }
+      // price range filters (per shop)
+      for (const [sid, pf] of Object.entries(priceFilters)) {
+        if (!pf) continue;
+        const info = r.stock[sid];
+        if (!info || info.price == null) return false;
+        const p = Number(info.price);
+        if (p < pf.min || p > pf.max) return false;
+      }
+      // qty range filters (per shop)
+      for (const [sid, qf] of Object.entries(qtyFilters)) {
+        if (!qf) continue;
+        const info = r.stock[sid];
+        if (!info || info.qty == null) return false;
+        const q2 = Number(info.qty);
+        if (q2 < qf.min || q2 > qf.max) return false;
+      }
+      if (q) {
+        const hay = `${r.product_title} ${r.variant_title} ${r.vendor || ''} ${r.product_type || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+    applySortToFiltered();
+    page = 1;
+    applyShopColumnVisibility();
+    render();
   }
 
   // ── Render table ───────────────────────────────────────────────────────────
