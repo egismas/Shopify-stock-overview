@@ -50,6 +50,28 @@
   </div>
 </main>
 
+<!-- ── Product detail modal ───────────────────────────────────────────────── -->
+<div class="modal-backdrop" id="modalBackdrop">
+  <div class="modal" id="modal" role="dialog" aria-modal="true">
+    <div class="modal-header">
+      <div class="modal-header-text">
+        <h2 id="modalTitle">—</h2>
+        <div class="modal-meta" id="modalMeta"></div>
+      </div>
+      <button class="modal-close" id="modalClose" aria-label="Close">✕</button>
+    </div>
+    <div class="modal-body" id="modalBody">
+      <div class="modal-loading">Loading product details…</div>
+    </div>
+  </div>
+</div>
+
+<!-- ── Lightbox ───────────────────────────────────────────────────────────── -->
+<div class="lightbox" id="lightbox">
+  <button class="lightbox-close" id="lightboxClose">✕</button>
+  <img id="lightboxImg" src="" alt="" />
+</div>
+
 <script>
   const PAGE = 100;
   let shops = [], allRows = [], filtered = [], page = 1;
@@ -65,6 +87,72 @@
   let shopWidget   = null;       // single instance
 
   const $ = id => document.getElementById(id);
+
+  // Sync all type widgets from whichever panel was just changed, then filter.
+  function syncTypeFilter(sourcePanel) {
+    if (!typeWidgets.length) return;
+    const checked = [...sourcePanel.querySelectorAll('input:checked')].map(c => c.value);
+    const allChecked = checked.length === allTypes.length;
+    const label = allChecked ? 'All types'
+      : checked.length === 0  ? 'None'
+      : checked.length === 1  ? checked[0]
+      : `${checked.length} types`;
+
+    typeWidgets.forEach(({ trigger, triggerLabel, panel }) => {
+      triggerLabel.textContent = label;
+      trigger.classList.toggle('active', !allChecked);
+      // mirror state into every other widget
+      if (panel !== sourcePanel) {
+        panel.querySelectorAll('input').forEach(cb => {
+          cb.checked = checked.includes(cb.value);
+        });
+      }
+    });
+    applyFilters();
+  }
+
+  // Build a type multi-select widget and append it to containerEl.
+  // Returns { trigger, triggerLabel, panel }.
+  function buildTypeWidget(containerEl) {
+    const trigger = document.createElement('div');
+    trigger.className = 'type-trigger';
+    const triggerLabel = document.createElement('span');
+    triggerLabel.textContent = 'All types';
+    trigger.append(triggerLabel, Object.assign(document.createElement('span'), { className: 'type-trigger-arrow', textContent: '▼' }));
+
+    const panel = document.createElement('div');
+    panel.className = 'type-panel';
+
+    const actions = document.createElement('div');
+    actions.className = 'type-panel-actions';
+    const btnAll  = document.createElement('button'); btnAll.textContent  = 'All';
+    const btnNone = document.createElement('button'); btnNone.textContent = 'None';
+    actions.append(btnAll, btnNone);
+    panel.appendChild(actions);
+
+    allTypes.forEach(t => {
+      const lbl = document.createElement('label');
+      lbl.className = 'type-option';
+      const cb = document.createElement('input');
+      cb.type = 'checkbox'; cb.value = t; cb.checked = true;
+      cb.addEventListener('change', () => syncTypeFilter(panel));
+      lbl.append(cb, document.createTextNode(t));
+      panel.appendChild(lbl);
+    });
+
+    btnAll.addEventListener('click',  () => { panel.querySelectorAll('input').forEach(c => c.checked = true);  syncTypeFilter(panel); });
+    btnNone.addEventListener('click', () => { panel.querySelectorAll('input').forEach(c => c.checked = false); syncTypeFilter(panel); });
+
+    trigger.addEventListener('click', e => { e.stopPropagation(); panel.classList.toggle('open'); });
+    document.addEventListener('click', e => { if (!containerEl.contains(e.target)) panel.classList.remove('open'); });
+
+    containerEl.appendChild(trigger);
+    containerEl.appendChild(panel);
+
+    const widget = { trigger, triggerLabel, panel };
+    typeWidgets.push(widget);
+    return widget;
+  }
 
   // ── Generic multi-select checkbox widget ──────────────────────────────────
   // items: [{ value, label }]   placeholder: label shown when all selected
@@ -196,6 +284,247 @@
     });
   }
 
+  // ── Range hover popup (shared for Price and Qty) ───────────────────────────
+  let hoverTimer = null;
+  let openPopup  = null;
+
+  function attachRangeHover(th, shop, field) {
+    const isPrice   = field === 'price';
+    const filterMap = isPrice ? priceFilters : qtyFilters;
+    const step      = isPrice ? 0.01 : 1;
+    const key       = `${field}-${shop.id}`;   // unique id prefix per popup
+    let popup = null;
+
+    function buildPopup() {
+      const values = allRows
+        .map(r => r.stock[shop.id]?.[field])
+        .filter(v => v != null && !isNaN(v))
+        .map(Number);
+      if (!values.length) return;
+
+      const absMin = isPrice ? Math.floor(Math.min(...values)) : Math.min(...values);
+      const absMax = isPrice ? Math.ceil( Math.max(...values)) : Math.max(...values);
+      if (absMin === absMax) return;   // no range to show
+      const cur = filterMap[shop.id] || { min: absMin, max: absMax };
+
+      const fmtVal = v => isPrice ? `${shop.currency} ${v.toFixed(2)}` : String(v);
+
+      popup = document.createElement('div');
+      popup.className = 'price-popup';
+      popup.innerHTML = `
+        <div class="price-popup-title">${shop.name} — ${isPrice ? 'Price' : 'Qty'} range</div>
+        <div class="range-wrap">
+          <div class="range-track"></div>
+          <div class="range-fill" id="rf-${key}"></div>
+          <input type="range" id="rlo-${key}" min="${absMin}" max="${absMax}" step="${step}" value="${cur.min}">
+          <input type="range" id="rhi-${key}" min="${absMin}" max="${absMax}" step="${step}" value="${cur.max}">
+        </div>
+        <div class="price-labels">
+          <span id="lbl-lo-${key}">${fmtVal(cur.min)}</span>
+          <span id="lbl-hi-${key}">${fmtVal(cur.max)}</span>
+        </div>
+        <button class="price-reset">Reset</button>`;
+
+      th.appendChild(popup);
+
+      const rlo   = popup.querySelector(`#rlo-${key}`);
+      const rhi   = popup.querySelector(`#rhi-${key}`);
+      const fill  = popup.querySelector(`#rf-${key}`);
+      const lblLo = popup.querySelector(`#lbl-lo-${key}`);
+      const lblHi = popup.querySelector(`#lbl-hi-${key}`);
+      const span  = absMax - absMin || 1;
+
+      function updateFill() {
+        const lo = parseFloat(rlo.value), hi = parseFloat(rhi.value);
+        const mn = Math.min(lo, hi), mx = Math.max(lo, hi);
+        fill.style.left  = ((mn - absMin) / span * 100) + '%';
+        fill.style.width = ((mx - mn)     / span * 100) + '%';
+        lblLo.textContent = fmtVal(mn);
+        lblHi.textContent = fmtVal(mx);
+        rlo.classList.toggle('on-top', lo >= hi);
+        rhi.classList.toggle('on-top', hi >  lo);
+      }
+
+      function onChange() {
+        const lo = parseFloat(rlo.value), hi = parseFloat(rhi.value);
+        const mn = Math.min(lo, hi), mx = Math.max(lo, hi);
+        filterMap[shop.id] = (mn <= absMin && mx >= absMax)
+          ? null : { min: mn, max: mx, absMin, absMax };
+        th.classList.toggle('price-filtered', !!filterMap[shop.id]);
+        updateFill();
+        applyFilters();
+      }
+
+      rlo.addEventListener('input', onChange);
+      rhi.addEventListener('input', onChange);
+      popup.querySelector('.price-reset').addEventListener('click', e => {
+        e.stopPropagation();
+        rlo.value = absMin; rhi.value = absMax;
+        filterMap[shop.id] = null;
+        th.classList.remove('price-filtered');
+        updateFill();
+        applyFilters();
+      });
+
+      popup.addEventListener('mouseenter', () => clearTimeout(hoverTimer));
+      popup.addEventListener('mouseleave', closePopupSoon);
+
+      updateFill();
+      th.classList.toggle('price-filtered', !!filterMap[shop.id]);
+    }
+
+    function openIt() {
+      if (openPopup && openPopup !== popup) openPopup.classList.remove('open');
+      if (!popup) buildPopup();
+      if (popup) { popup.classList.add('open'); openPopup = popup; }
+    }
+
+    function closePopupSoon() {
+      hoverTimer = setTimeout(() => {
+        if (popup) popup.classList.remove('open');
+        if (openPopup === popup) openPopup = null;
+      }, 200);
+    }
+
+    th.addEventListener('mouseenter', () => {
+      clearTimeout(hoverTimer);
+      hoverTimer = setTimeout(openIt, 1500);
+    });
+    th.addEventListener('mouseleave', () => {
+      clearTimeout(hoverTimer);
+      hoverTimer = setTimeout(() => {
+        if (popup && !popup.matches(':hover')) {
+          popup.classList.remove('open');
+          if (openPopup === popup) openPopup = null;
+        }
+      }, 200);
+    });
+  }
+
+  // track the active <th> so we can clear it when switching columns
+  let activeSortTh = null;
+
+  function clearActiveSortTh() {
+    if (!activeSortTh) return;
+    activeSortTh.classList.remove('sort-asc', 'sort-desc');
+    const arrow = activeSortTh.querySelector('.sort-arrow');
+    if (arrow) arrow.textContent = '';
+    activeSortTh = null;
+  }
+
+  function applyArrow(th) {
+    th.classList.toggle('sort-asc',  sortDir === 'asc');
+    th.classList.toggle('sort-desc', sortDir === 'desc');
+    const arrow = th.querySelector('.sort-arrow');
+    if (arrow) arrow.textContent = sortDir === 'asc' ? ' ▲' : ' ▼';
+    activeSortTh = th;
+  }
+
+  // Sort by text column (Product / Type / Vendor)
+  function handleTextSortClick(col, th) {
+    if (sortColumn === col) {
+      sortDir = sortDir === 'asc' ? 'desc' : 'asc';
+    } else {
+      clearActiveSortTh();
+      sortColumn = col; sortShopId = null; sortField = null; sortDir = 'asc';
+    }
+    applyArrow(th);
+    applyFilters();
+  }
+
+  // Sort by numeric shop column (Qty / Price)
+  function handleSortClick(shopId, field, th) {
+    if (sortShopId === shopId && sortField === field) {
+      sortDir = sortDir === 'asc' ? 'desc' : 'asc';
+    } else {
+      clearActiveSortTh();
+      sortShopId = shopId; sortField = field; sortColumn = null; sortDir = 'asc';
+    }
+    applyArrow(th);
+    applyFilters();
+  }
+
+  function applySortToFiltered() {
+    if (sortColumn) {
+      // Text sort — blanks sink to bottom
+      filtered.sort((a, b) => {
+        const av = (a[sortColumn] || '').toLowerCase();
+        const bv = (b[sortColumn] || '').toLowerCase();
+        if (!av && !bv) return 0;
+        if (!av) return 1;
+        if (!bv) return -1;
+        const cmp = av.localeCompare(bv);
+        return sortDir === 'asc' ? cmp : -cmp;
+      });
+      return;
+    }
+    if (!sortShopId || !sortField) return;
+    // Numeric sort — N/A rows sink to bottom
+    filtered.sort((a, b) => {
+      const ai = a.stock[sortShopId], bi = b.stock[sortShopId];
+      if (!ai && !bi) return 0;
+      if (!ai) return 1;
+      if (!bi) return -1;
+      const av = parseFloat(ai[sortField]) ?? -Infinity;
+      const bv = parseFloat(bi[sortField]) ?? -Infinity;
+      return sortDir === 'asc' ? av - bv : bv - av;
+    });
+  }
+
+  // ── Shop visibility ───────────────────────────────────────────────────────
+  function getVisibleShopIds() {
+    if (!shopWidget) return new Set(shops.map(s => s.id));
+    const selected = shopWidget.getSelected();
+    const allCount = shopWidget.panel.querySelectorAll('input').length;
+    if (selected.size === allCount) return new Set(shops.map(s => s.id));
+    return new Set([...selected].map(Number));
+  }
+
+  function applyShopColumnVisibility() {
+    const visible = getVisibleShopIds();
+    document.querySelectorAll('[data-shop-id]').forEach(el => {
+      el.style.display = visible.has(Number(el.dataset.shopId)) ? '' : 'none';
+    });
+  }
+
+  // ── Reset all filters ──────────────────────────────────────────────────────
+  function resetAllFilters() {
+    // Search box
+    $('search').value = '';
+
+    // Vendor, shop, type widgets — tick everything
+    [vendorWidget, shopWidget].forEach(w => {
+      if (!w) return;
+      w.panel.querySelectorAll('input').forEach(c => { c.checked = true; });
+      // fire a change so the trigger label updates
+      w.panel.querySelectorAll('input')[0]?.dispatchEvent(new Event('change'));
+    });
+
+    // Type widgets — tick everything via syncTypeFilter
+    if (typeWidgets.length) {
+      typeWidgets[0].panel.querySelectorAll('input').forEach(c => { c.checked = true; });
+      syncTypeFilter(typeWidgets[0].panel);
+    }
+
+    // Price and qty range sliders — reset to full range
+    Object.keys(priceFilters).forEach(k => { priceFilters[k] = null; });
+    Object.keys(qtyFilters).forEach(k => { qtyFilters[k] = null; });
+    document.querySelectorAll('.price-popup').forEach(popup => {
+      const rlo = popup.querySelector('[id^="rlo-"]');
+      const rhi = popup.querySelector('[id^="rhi-"]');
+      if (rlo && rhi) { rlo.value = rlo.min; rhi.value = rhi.max; }
+      // update fill visual
+      popup.querySelectorAll('.price-filtered').forEach(th => th.classList.remove('price-filtered'));
+    });
+    document.querySelectorAll('th.price-filtered').forEach(th => th.classList.remove('price-filtered'));
+
+    // Sort
+    clearActiveSortTh();
+    sortShopId = null; sortField = null; sortColumn = null; sortDir = 'asc';
+
+    applyFilters();
+  }
+
   // ── Filters ────────────────────────────────────────────────────────────────
   function populateFilters() {
     const vendors = [...new Set(allRows.map(r => r.vendor).filter(Boolean))].sort();
@@ -215,7 +544,7 @@
     buildTypeWidget($('toolbarTypeWrap'));
   }
 
-  unction applyFilters() {
+  function applyFilters() {
     const q = $('search').value.trim().toLowerCase();
 
     const selectedVendors = vendorWidget?.getSelected();
@@ -347,8 +676,205 @@
     $('nextBtn').disabled = page >= totalPages;
   }
 
+  // ── Product detail modal ───────────────────────────────────────────────────
+  async function openProduct(handle, title) {
+    $('modalTitle').textContent = title;
+    $('modalMeta').innerHTML    = '';
+    $('modalBody').innerHTML    = '<div class="modal-loading">Loading…</div>';
+    $('modalBackdrop').classList.add('open');
+    document.body.style.overflow = 'hidden';
+
+    try {
+      const res  = await fetch(`/api/product/${encodeURIComponent(handle)}`);
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error);
+      renderModal(data);
+    } catch (e) {
+      $('modalBody').innerHTML = `<div class="error">Error: ${e.message}</div>`;
+    }
+  }
+
+  function renderModal({ product, shops: mShops, variants, images }) {
+    // Meta badges
+    const meta = $('modalMeta');
+    if (product.vendor)       meta.innerHTML += `<span>🏭 ${product.vendor}</span>`;
+    if (product.product_type) meta.innerHTML += `<span><span class="badge">${product.product_type}</span></span>`;
+    meta.innerHTML += `<span>🔑 ${product.handle}</span>`;
+
+    const body = $('modalBody');
+    body.innerHTML = '';
+
+    // ── Build image lookup: imageId (string) → index in images[] ──
+    const imgById = new Map(images.map((img, i) => [String(img.id), i]));
+
+    // ── Helper: switch main image by index ──
+    let activeIdx = 0;
+    let mainImg = null, gallery = null, thumbs = [];
+
+    function showImageAt(idx) {
+      if (!mainImg || idx < 0 || idx >= images.length) return;
+      activeIdx = idx;
+      mainImg.src = images[idx].src;
+      mainImg.alt = images[idx].alt || product.title;
+      thumbs.forEach((t, i) => t.classList.toggle('active', i === idx));
+    }
+
+    // ── Images ──
+    if (images.length) {
+      const galleryMain = document.createElement('div');
+      galleryMain.className = 'gallery-main';
+      mainImg = document.createElement('img');
+      mainImg.src = images[0].src;
+      mainImg.alt = images[0].alt || product.title;
+      mainImg.style.cursor = 'zoom-in';
+      mainImg.addEventListener('click', () => openLightbox(images[activeIdx].src, images[activeIdx].alt || product.title));
+      galleryMain.appendChild(mainImg);
+      body.appendChild(galleryMain);
+
+      if (images.length > 1) {
+        gallery = document.createElement('div');
+        gallery.className = 'gallery';
+        images.forEach((img, i) => {
+          const thumb = document.createElement('img');
+          thumb.src = img.src; thumb.alt = img.alt || '';
+          if (i === 0) thumb.classList.add('active');
+          thumb.addEventListener('click', () => showImageAt(i));
+          gallery.appendChild(thumb);
+          thumbs.push(thumb);
+        });
+        body.appendChild(gallery);
+      }
+    }
+
+    // ── Description ──
+    if (product.body_html && product.body_html.trim()) {
+      const sec = document.createElement('div');
+      sec.innerHTML = `<div class="section-title">Description</div>
+                       <div class="description">${product.body_html}</div>`;
+      body.appendChild(sec);
+    }
+
+    // ── Variants × shops table ──
+    const sec2 = document.createElement('div');
+    sec2.innerHTML = '<div class="section-title">Variants &amp; Stock per Shop</div>';
+
+    const wrap = document.createElement('div');
+    wrap.className = 'variants-wrap';
+
+    const tbl = document.createElement('table');
+    tbl.className = 'variants-table';
+
+    // Header
+    const thead = tbl.createTHead();
+    const hr = thead.insertRow();
+    ['Variant', 'SKU', ...mShops.flatMap(s => [`${s.name} Qty`, `${s.name} Price`])]
+      .forEach(h => {
+        const th = document.createElement('th');
+        th.textContent = h;
+        if (h.endsWith('Qty') || h.endsWith('Price')) th.className = 'right';
+        hr.appendChild(th);
+      });
+
+    // Rows
+    const tbody = tbl.createTBody();
+    let activeVariantRow = null;
+
+    variants.forEach(v => {
+      const tr = tbody.insertRow();
+
+      // Click row → highlight it and switch main image if the variant has one
+      tr.style.cursor = 'pointer';
+      tr.addEventListener('click', () => {
+        if (activeVariantRow) activeVariantRow.classList.remove('variant-selected');
+        tr.classList.add('variant-selected');
+        activeVariantRow = tr;
+
+        if (v.image_id && mainImg) {
+          const idx = imgById.get(String(v.image_id));
+          if (idx !== undefined) showImageAt(idx);
+        }
+      });
+
+      const tdV = tr.insertCell(); tdV.textContent = v.variant_title || 'Default';
+      const tdS = tr.insertCell(); tdS.textContent = v.sku || '—'; tdS.style.color = '#94a3b8';
+
+      mShops.forEach(s => {
+        const info = v.shops[s.id];
+        const tdQ = tr.insertCell(); tdQ.className = 'right';
+        const tdP = tr.insertCell(); tdP.className = 'right';
+
+        if (!info) {
+          tdQ.innerHTML = '<span class="na">N/A</span>';
+          tdP.innerHTML = '<span class="na">N/A</span>';
+        } else {
+          tdQ.textContent = info.qty ?? 'N/A';
+          tdQ.classList.add(info.qty === 0 ? 'qty-zero' : info.qty < 0 ? 'qty-negative' : 'qty-positive');
+
+          const priceStr = info.price != null ? Number(info.price).toFixed(2) : 'N/A';
+          tdP.textContent = priceStr;
+          if (info.compare_at_price && Number(info.compare_at_price) > Number(info.price)) {
+            tdP.innerHTML = `${priceStr} <span class="strike">${Number(info.compare_at_price).toFixed(2)}</span>`;
+          }
+        }
+      });
+    });
+
+    wrap.appendChild(tbl);
+    sec2.appendChild(wrap);
+    body.appendChild(sec2);
+  }
+
+  // ── Close modal ────────────────────────────────────────────────────────────
+  function closeModal() {
+    $('modalBackdrop').classList.remove('open');
+    document.body.style.overflow = '';
+  }
+
+  $('modalClose').addEventListener('click', closeModal);
+  $('modalBackdrop').addEventListener('click', e => { if (e.target === $('modalBackdrop')) closeModal(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeLightbox(); closeModal(); } });
+
+  // ── Lightbox ───────────────────────────────────────────────────────────────
+  function openLightbox(src, alt) {
+    $('lightboxImg').src = src; $('lightboxImg').alt = alt;
+    $('lightbox').classList.add('open');
+  }
+  function closeLightbox() { $('lightbox').classList.remove('open'); }
+  $('lightboxClose').addEventListener('click', closeLightbox);
+  $('lightbox').addEventListener('click', e => { if (e.target === $('lightbox')) closeLightbox(); });
+
+  // ── CSV export ─────────────────────────────────────────────────────────────
+  $('exportBtn').addEventListener('click', () => {
+    const headers = ['Product', 'Variant', 'Type', 'Vendor',
+      ...shops.flatMap(s => [`${s.name} Qty`, `${s.name} Price`])];
+    const lines = [headers.join(',')];
+    filtered.forEach(row => {
+      const cells = [
+        `"${(row.product_title  || '').replace(/"/g, '""')}"`,
+        `"${(row.variant_title  || '').replace(/"/g, '""')}"`,
+        `"${(row.product_type   || '').replace(/"/g, '""')}"`,
+        `"${(row.vendor         || '').replace(/"/g, '""')}"`,
+        ...shops.flatMap(s => {
+          const info = row.stock[s.id];
+          if (!info) return ['N/A', 'N/A'];
+          return [info.qty, typeof info.price === 'number' ? info.price.toFixed(2) : info.price];
+        }),
+      ];
+      lines.push(cells.join(','));
+    });
+    const blob = new Blob([lines.join('\r\n')], { type: 'text/csv' });
+    const a = Object.assign(document.createElement('a'), {
+      href: URL.createObjectURL(blob), download: 'stock.csv'
+    });
+    a.click(); URL.revokeObjectURL(a.href);
+  });
+
   $('search').addEventListener('input', applyFilters);
   $('prevBtn').addEventListener('click', () => { page--; render(); });
   $('nextBtn').addEventListener('click', () => { page++; render(); });
 
   load();
+</script>
+
+</body>
+</html>
