@@ -40,8 +40,8 @@ A local web app for monitoring product stock levels and prices across multiple S
 ### 1. Clone the repo
 
 ```bash
-git clone https://github.com/your-username/your-repo.git
-cd your-repo
+git clone https://github.com/egismas/Shopify-stock-overview
+cd Shopify-stock-overview
 ```
 
 ### 2. Install Node dependencies
