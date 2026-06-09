@@ -115,3 +115,83 @@ app.get('/api/stock', async (req, res) => {
     res.status(500).json({ error: err.message });
   }
 });
+
+// ── Product detail endpoint ─────────────────────────────────────────────────
+// GET /api/product/:handle
+// Returns full product detail: description, variants per shop, images
+app.get('/api/product/:handle', async (req, res) => {
+  const handle = req.params.handle;
+  try {
+    // Base product info
+    const prodResult = await pool.query(
+      `SELECT handle, title, body_html, vendor, product_type FROM products WHERE handle = $1`,
+      [handle]
+    );
+    if (prodResult.rows.length === 0) return res.status(404).json({ error: 'Product not found' });
+    const product = prodResult.rows[0];
+
+    // All shops
+    const shopsResult = await pool.query(`SELECT id, name, currency FROM shops ORDER BY name`);
+    const shops = shopsResult.rows;
+
+    // Variants per shop
+    const varResult = await pool.query(`
+      SELECT
+        v.title          AS variant_title,
+        v.sku,
+        v.option1, v.option2, v.option3,
+        v.price,
+        v.compare_at_price,
+        v.inventory_quantity AS qty,
+        v.weight, v.weight_unit,
+        v.image_id,
+        s.id   AS shop_id,
+        s.name AS shop_name
+      FROM shop_product_variants v
+      JOIN shops s ON s.id = v.shop_id
+      WHERE v.product_handle = $1
+      ORDER BY v.title, s.name
+    `, [handle]);
+
+    // Pivot variants: key = variant_title
+    const varMap = new Map();
+    for (const r of varResult.rows) {
+      if (!varMap.has(r.variant_title)) {
+        varMap.set(r.variant_title, {
+          variant_title: r.variant_title,
+          sku:           r.sku,
+          option1: r.option1, option2: r.option2, option3: r.option3,
+          weight: r.weight, weight_unit: r.weight_unit,
+          image_id: r.image_id,   // first shop's image_id wins; good enough for display
+          shops: {},
+        });
+      }
+      varMap.get(r.variant_title).shops[r.shop_id] = {
+        qty:              r.qty,
+        price:            r.price,
+        compare_at_price: r.compare_at_price,
+        shop_name:        r.shop_name,
+      };
+    }
+
+    // Images (deduplicated across shops — take first src per position)
+    const imgResult = await pool.query(`
+      SELECT DISTINCT ON (position, src) id, src, alt, width, height, position, variant_ids
+      FROM shop_product_images
+      WHERE product_handle = $1
+      ORDER BY position, src
+    `, [handle]);
+
+    res.json({
+      product,
+      shops,
+      variants: [...varMap.values()],
+      images:   imgResult.rows,
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+const PORT = process.env.PORT;
+app.listen(PORT, () => console.log(`Server running at http://localhost:${PORT}/stock.html`));
